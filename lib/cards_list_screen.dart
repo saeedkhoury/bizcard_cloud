@@ -37,10 +37,22 @@ class _CardsListScreenState extends State<CardsListScreen> {
     );
     if (yes != true) return;
     try {
+      final ref = CardsDb.cards.doc(card.id);
+      // Remember when the card was created, so Undo can bring it back
+      // in the same place in the list.
+      final createdAt = (await ref.get()).data()?['createdAt'];
       // Delete by id, and wait until Firestore did it.
-      await CardsDb.cards.doc(card.id).delete();
+      await ref.delete();
       if (!mounted) return;
-      _showMessage('נמחק');
+      _showMessage(
+        'נמחק',
+        action: SnackBarAction(
+          label: 'ביטול',
+          // set (not update): the document is gone, and set creates it
+          // again with the SAME id, so it is the very same card.
+          onPressed: () => ref.set({...card.toMap(), 'createdAt': ?createdAt}),
+        ),
+      );
     } on FirebaseException catch (e) {
       if (!mounted) return;
       _showMessage('Firestore: ${e.code}');
@@ -48,9 +60,10 @@ class _CardsListScreenState extends State<CardsListScreen> {
   }
 
   // A short message at the bottom. An older message is removed first.
-  void _showMessage(String text) {
+  void _showMessage(String text, {SnackBarAction? action}) {
     ScaffoldMessenger.of(context).clearSnackBars();
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(text), action: action));
   }
 
   @override
@@ -86,11 +99,15 @@ class _CardsListScreenState extends State<CardsListScreen> {
                   return const Center(child: CircularProgressIndicator());
                 }
                 // Every document becomes a BizCard (with its id).
-                final cards = snapshot.data!.docs
-                    .map(BizCard.fromDoc)
-                    .toList();
+                final cards = snapshot.data!.docs.map(BizCard.fromDoc).toList();
                 // The counter above the list.
                 final countText = '${cards.length} כרטיסים בענן';
+                // Bonus: no cards yet -> a friendly message, not an empty list.
+                if (cards.isEmpty) {
+                  return const Center(
+                    child: Text('אין עדיין כרטיסים. צרו את הראשון!'),
+                  );
+                }
                 return Column(
                   children: [
                     Text(countText),
